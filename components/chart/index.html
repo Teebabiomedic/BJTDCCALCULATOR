@@ -162,7 +162,9 @@ function render(d) {
 
   root.className = d.region.toLowerCase();
   root.innerHTML = svg + legend + cutoffNote + satNote +
-    `<div class="formula">Load line: IC = (VCC − ${esc(d.x_label)}) / RC, from (0, ${esc(d.y_exact)}) to (${esc(d.x_exact)}, 0)</div>`;
+    `<div class="formula">Load line: ${d.load_current === "IE"
+        ? `IE = (VCC − ${esc(d.x_label)}) / RC, drawn as IC ≈ IE (IB is small)`
+        : `IC = (VCC − ${esc(d.x_label)}) / RC`}, from (0, ${esc(d.y_exact)}) to (${esc(d.x_exact)}, 0)</div>`;
   fit();
 }
 

@@ -26,6 +26,8 @@ Copy each image into `schematics/amplifier/` under these names (.png, .jpg or .j
   The numbers come from `calculations/chart.py`; the drawing is `components/chart/index.html`.
 - Calculating: common emitter fixed bias, NPN and PNP, both on the DC sheet with the region check.
   The PNP circuit has its emitter at ground and a −VCC rail: enter VCC and VEB as positive numbers.
+- Calculating: common emitter collector feedback bias, NPN (DC sheet). RC carries IE, so its chart line is IC ≈ IE.
+  With VBE above 0.2 V this circuit cannot reach saturation, so it always reads Active (or Cutoff).
 - Waiting: the other images (box positions go in `components/layouts.json`) and equations
   (`calculations/amplifier.py`).
 - Later: switch, operating region checker, other configurations, bypass capacitor option.

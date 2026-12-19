@@ -85,6 +85,16 @@ class QPoint(unittest.TestCase):
             self.assertAlmostEqual(ic_at_q, d["q"]["y"], places=3)
             self.assertTrue(main["pts"])
 
+    def test_collector_feedback_q_sits_one_ib_below_the_line(self):
+        # RC carries IE = IC + IB, so the Q-point is IB under the IC ≈ IE line.
+        r = solve("CE_NPN_Collector_Feedback_Bias", BASE)
+        d = chart_data(r, BASE["VCC"], BASE["RC"], BASE["beta"])
+        self.assertEqual(d["load_current"], "IE")
+        ib = {s.symbol: s.value for s in r.dc}["IB"]
+        on_line = load_line_ic(d["q"]["x"], BASE["VCC"], BASE["RC"])
+        self.assertAlmostEqual(on_line - d["q"]["y"] * 1e-3, ib, places=12)
+        self.assertEqual(data_for("Active")[0]["load_current"], "IC")
+
     def test_pnp_uses_magnitudes(self):
         d, _ = data_for("Active", pnp=True)
         self.assertEqual(d["x_label"], "VEC")

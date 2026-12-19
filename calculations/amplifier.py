@@ -36,18 +36,25 @@ class Result:
     dc: list = field(default_factory=list)
     ac: list = field(default_factory=list)   # only for circuits whose sheet has small-signal rows
     checks: list = field(default_factory=list)
+    rc_current: str = "IC"                   # the current that flows through RC: "IE" for collector feedback
 
 
-def fixed_bias(v, pnp):
-    """DC sheet for fixed bias, NPN and PNP (no small-signal rows).
+def dc_bias(v, pnp, feedback=False):
+    """DC sheet for fixed bias and collector feedback bias, NPN and PNP (no small-signal rows).
 
     The PNP circuit has its emitter at ground and its supply rail at −VCC. VCC and VEB are entered as
     positive magnitudes, so for PNP the terminal voltages VCE, VB and VC come out negative, as on the sheet.
     Every current and the magnitudes |VCE| (= VEC), VEB and PD are the same as for NPN.
+
+    Collector feedback: RB runs from the collector to the base, so RC carries IE = IB + IC and
+    IB = (VCC − VBE) / (RB + (β + 1)·RC). With VBE above 0.2 V this circuit can never reach saturation
+    (VCE = VBE + IB·RB stays above VBE), but the sheet's checks are kept so the page reads the same.
     """
     vcc, vbe, rb, rc, beta = (v[k] for k in ("VCC", "VBE", "RB", "RC", "beta"))
     be, ce = ("VEB", "VEC") if pnp else ("VBE", "VCE")
     VCC = "|VCC|" if pnp else "VCC"      # how the supply is written in the formulas
+    rb_term = "(RB + (β + 1)·RC)" if feedback else "RB"
+    i_rc = "IE" if feedback else "IC"    # the current RC carries
     ic_sat = (vcc - V_SAT) / rc
 
     # The region check, exactly in the order of the sheet.
@@ -65,7 +72,7 @@ def fixed_bias(v, pnp):
         reason = (f"{VCC} does not exceed {be}, so no base current flows. "
                   f"All currents are set to 0 A and {ce} = {VCC}.")
     else:
-        ib_test = (vcc - vbe) / rb
+        ib_test = (vcc - vbe) / (rb + (beta + 1) * rc if feedback else rb)
         ic_test = beta * ib_test
         sat = ic_sat <= 0 or ic_test >= ic_sat
         checks.append(Check(
@@ -86,7 +93,7 @@ def fixed_bias(v, pnp):
         else:
             region = "Active"
             reason = (f"{VCC} > {be} and IC(test) < IC(sat): forward-active. "
-                      f"IC = β·IB and {ce} = {VCC} − IC·RC.")
+                      f"IC = β·IB and {ce} = {VCC} − {i_rc}·RC.")
         ib = ib_test
 
     if region == "Cutoff":
@@ -97,15 +104,18 @@ def fixed_bias(v, pnp):
     elif region == "Saturation":
         ic = max(ic_sat, 0.0)
         vout = min(V_SAT, vcc)
-        f_ib = f"IB = ({VCC} − {be}) / RB"
+        f_ib = f"IB = ({VCC} − {be}) / {rb_term}"
         f_ic = f"IC = IC(sat) = ({VCC} − 0.2 V) / RC"
         f_out = "VCE = −0.2 V  (VEC = 0.2 V, saturation)" if pnp else "VCE = 0.2 V (saturation)"
     else:
         ic = ic_test
-        vout = vcc - ic * rc
-        f_ib = f"IB = ({VCC} − {be}) / RB"
+        vout = vcc - (ic + ib if feedback else ic) * rc
+        f_ib = f"IB = ({VCC} − {be}) / {rb_term}"
         f_ic = "IC = β · IB"
-        f_out = "VCE = −VCC + IC · RC  (or VEC = |VCC| − IC · RC)" if pnp else "VCE = VCC − IC · RC"
+        if pnp:
+            f_out = f"VCE = −VCC + {i_rc} · RC  (or VEC = |VCC| − {i_rc} · RC)"
+        else:
+            f_out = f"VCE = VCC − {i_rc} · RC" + ("  (or VCE = VBE + IB · RB)" if feedback else "")
     ie = ib + ic
     if region != "Cutoff":
         f_ie = "IE = IB + IC  (= (β + 1)·IB in the active region)"
@@ -129,11 +139,12 @@ def fixed_bias(v, pnp):
         Step("PD", "Transistor power", f_pd, vout * ic + (vbe * ib), "W"),
     ]
 
-    result = Result(region, reason, checks=checks)
+    result = Result(region, reason, checks=checks, rc_current=i_rc)
     result.dc = [
         Step("IB", "Base current", f_ib, ib, "A"),
         Step("IC", "Collector current", f_ic, ic, "A"),
-        Step("IE", "Emitter current", f_ie, ie, "A"),
+        Step("IE", "Emitter current (also the current through RC)" if feedback else "Emitter current",
+             f_ie, ie, "A"),
         Step("IC(sat)", "Saturation current", f"IC(sat) = ({VCC} − 0.2 V) / RC", max(ic_sat, 0.0), "A"),
         *nodes,
     ]
@@ -141,8 +152,9 @@ def fixed_bias(v, pnp):
 
 
 SOLVERS = {
-    "CE_NPN_Fixed_Bias": partial(fixed_bias, pnp=False),
-    "CE_PNP_Fixed_Bias": partial(fixed_bias, pnp=True),
+    "CE_NPN_Fixed_Bias": partial(dc_bias, pnp=False),
+    "CE_PNP_Fixed_Bias": partial(dc_bias, pnp=True),
+    "CE_NPN_Collector_Feedback_Bias": partial(dc_bias, pnp=False, feedback=True),
 }
 
 

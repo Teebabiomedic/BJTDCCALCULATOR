@@ -89,4 +89,6 @@ def chart_data(solution, vcc, rc, beta, pnp=False, va=None):
         "load": [[0.0, ic_max / scale], [vcc, 0.0]],
         "curves": curves,
         "q": {"x": vq, "y": iq / scale, "vce": si(vq, "V"), "ic": si(iq, "A")},
+        # Collector feedback: RC carries IE, so the line is drawn as IC ≈ IE and Q sits about IB below it.
+        "load_current": solution.rc_current,
     }
