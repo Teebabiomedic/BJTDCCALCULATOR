@@ -39,19 +39,22 @@ class Result:
 
 
 def fixed_bias(v, pnp):
-    """NPN follows the DC sheet (adds VBC and PD, no small-signal rows).
+    """DC sheet for fixed bias, NPN and PNP (no small-signal rows).
 
-    PNP still follows the earlier sheet (small-signal rows, no VBC / PD) until its DC sheet arrives.
+    The PNP circuit has its emitter at ground and its supply rail at −VCC. VCC and VEB are entered as
+    positive magnitudes, so for PNP the terminal voltages VCE, VB and VC come out negative, as on the sheet.
+    Every current and the magnitudes |VCE| (= VEC), VEB and PD are the same as for NPN.
     """
     vcc, vbe, rb, rc, beta = (v[k] for k in ("VCC", "VBE", "RB", "RC", "beta"))
     be, ce = ("VEB", "VEC") if pnp else ("VBE", "VCE")
+    VCC = "|VCC|" if pnp else "VCC"      # how the supply is written in the formulas
     ic_sat = (vcc - V_SAT) / rc
 
     # The region check, exactly in the order of the sheet.
     cut = vcc <= vbe
-    checks = [Check("1. Cutoff", f"VCC ≤ {be} ?", f"{si(vcc, 'V')} ≤ {si(vbe, 'V')}", cut,
+    checks = [Check("1. Cutoff", f"{VCC} ≤ {be} ?", f"{si(vcc, 'V')} ≤ {si(vbe, 'V')}", cut,
                     f"Not enough voltage to turn on the base-emitter diode." if cut else
-                    "VCC is above the turn-on voltage, so the base-emitter diode conducts.")]
+                    f"{VCC} is above the turn-on voltage, so the base-emitter diode conducts.")]
     if cut:
         ib = ic = ie = 0.0
         ib_test = ic_test = 0.0
@@ -59,8 +62,8 @@ def fixed_bias(v, pnp):
         checks += [Check("2. Saturation", "IC(test) ≥ IC(sat) ?", "not reached", None, ""),
                    Check("3. Active", "neither test triggered", "not reached", None, "")]
         region = "Cutoff"
-        reason = (f"VCC does not exceed {be}, so no base current flows. "
-                  f"All currents are set to 0 A and {ce} = VCC.")
+        reason = (f"{VCC} does not exceed {be}, so no base current flows. "
+                  f"All currents are set to 0 A and {ce} = {VCC}.")
     else:
         ib_test = (vcc - vbe) / rb
         ic_test = beta * ib_test
@@ -68,11 +71,11 @@ def fixed_bias(v, pnp):
         checks.append(Check(
             "2. Saturation", "IC(test) ≥ IC(sat) ?",
             f"IB = {si(ib_test, 'A')}, IC(test) = β·IB = {si(ic_test, 'A')}; "
-            f"IC(sat) = (VCC − 0.2 V)/RC = {si(max(ic_sat, 0.0), 'A')}", sat,
+            f"IC(sat) = ({VCC} − 0.2 V)/RC = {si(max(ic_sat, 0.0), 'A')}", sat,
             "RC limits the maximum current, so the transistor cannot pull more even if IB rises."
             if sat else "RC still allows more collector current than β·IB asks for."))
         checks.append(Check(
-            "3. Active", "neither test triggered", f"VCC > {be} and IC(test) < IC(sat)",
+            "3. Active", "neither test triggered", f"{VCC} > {be} and IC(test) < IC(sat)",
             None if sat else True,
             "" if sat else f"The base-emitter junction is forward-biased and the collector keeps "
                            f"voltage headroom above 0.2 V."))
@@ -82,72 +85,58 @@ def fixed_bias(v, pnp):
                       f"IC is locked at IC(sat) and {ce} = 0.2 V.")
         else:
             region = "Active"
-            reason = (f"VCC > {be} and IC(test) < IC(sat): forward-active. "
-                      f"IC = β·IB and {ce} = VCC − IC·RC.")
+            reason = (f"{VCC} > {be} and IC(test) < IC(sat): forward-active. "
+                      f"IC = β·IB and {ce} = {VCC} − IC·RC.")
         ib = ib_test
 
     if region == "Cutoff":
         f_ib = f_ic = f_ie = "0 (cutoff)"
         ic = ie = 0.0
-        vout = vcc
-        f_out = f"{ce} = VCC"
+        vout = vcc                                   # |VCE|, the magnitude
+        f_out = "VCE = −VCC  (VEC = |VCC|)" if pnp else "VCE = VCC"
     elif region == "Saturation":
         ic = max(ic_sat, 0.0)
         vout = min(V_SAT, vcc)
-        f_ib = f"IB = (VCC − {be}) / RB"
-        f_ic = f"IC = IC(sat) = (VCC − 0.2 V) / RC"
-        f_out = f"{ce} = 0.2 V (saturation)"
+        f_ib = f"IB = ({VCC} − {be}) / RB"
+        f_ic = f"IC = IC(sat) = ({VCC} − 0.2 V) / RC"
+        f_out = "VCE = −0.2 V  (VEC = 0.2 V, saturation)" if pnp else "VCE = 0.2 V (saturation)"
     else:
         ic = ic_test
         vout = vcc - ic * rc
-        f_ib = f"IB = (VCC − {be}) / RB"
+        f_ib = f"IB = ({VCC} − {be}) / RB"
         f_ic = "IC = β · IB"
-        f_out = f"{ce} = VCC − IC · RC"
+        f_out = "VCE = −VCC + IC · RC  (or VEC = |VCC| − IC · RC)" if pnp else "VCE = VCC − IC · RC"
     ie = ib + ic
     if region != "Cutoff":
         f_ie = "IE = IB + IC  (= (β + 1)·IB in the active region)"
 
-    # Node voltages, measured from ground.
+    # Node voltages, measured from ground (the emitter is tied to ground in both circuits).
+    s = -1 if pnp else 1                             # PNP: the supply rail is −VCC, so these go negative
+    vce = s * vout
+    vb = s * (vbe if ib else vcc)
     if pnp:
-        vb = vcc - vbe if ib else 0.0
-        nodes = [
-            Step("VE", "Emitter voltage", "VE = VCC", vcc, "V"),
-            Step("VB", "Base voltage", "VB = VCC − VEB" if ib else "VB = 0 (no current in RB)", vb, "V"),
-            Step("VC", "Collector voltage", "VC = VE − VEC", vcc - vout, "V"),
-            Step("VEC", "Emitter–collector voltage", f_out, vout, "V"),
-            Step("VCE", "Collector–emitter voltage", "VCE = −VEC", -vout, "V"),
-        ]
+        f_vb = "VB = VE − VEB" if ib else "VB = −VCC (no current in RB)"
+        f_pd = "PD = |VCE|·IC + VEB·IB"
     else:
-        vb = vbe if ib else vcc
-        nodes = [
-            Step("VCE", "Collector-emitter voltage", f_out, vout, "V"),
-            Step("VE", "Emitter terminal voltage", "VE = 0 V (tied to ground)", 0.0, "V"),
-            Step("VB", "Base terminal voltage",
-                 "VB = VE + VBE" if ib else "VB = VCC (no current in RB)", vb, "V"),
-            Step("VC", "Collector terminal voltage", "VC = VE + VCE", vout, "V"),
-            Step("VBC", "Base-collector voltage", "VBC = VB − VC", vb - vout, "V"),
-            Step("PD", "Transistor power", "PD = VCE·IC + VBE·IB", vout * ic + (vbe * ib), "W"),
-        ]
+        f_vb = "VB = VE + VBE" if ib else "VB = VCC (no current in RB)"
+        f_pd = "PD = VCE·IC + VBE·IB"
+    nodes = [
+        Step("VCE", "Collector-emitter voltage", f_out, vce, "V"),
+        Step("VE", "Emitter terminal voltage", "VE = 0 V (tied to ground)", 0.0, "V"),
+        Step("VB", "Base terminal voltage", f_vb, vb, "V"),
+        Step("VC", "Collector terminal voltage", "VC = VE + VCE", vce, "V"),
+        Step("VBC", "Base-collector voltage", "VBC = VB − VC", vb - vce, "V"),
+        Step("PD", "Transistor power", f_pd, vout * ic + (vbe * ib), "W"),
+    ]
 
     result = Result(region, reason, checks=checks)
     result.dc = [
         Step("IB", "Base current", f_ib, ib, "A"),
         Step("IC", "Collector current", f_ic, ic, "A"),
         Step("IE", "Emitter current", f_ie, ie, "A"),
-        Step("IC(sat)", "Saturation current", "IC(sat) = (VCC − 0.2 V) / RC", max(ic_sat, 0.0), "A"),
+        Step("IC(sat)", "Saturation current", f"IC(sat) = ({VCC} − 0.2 V) / RC", max(ic_sat, 0.0), "A"),
         *nodes,
     ]
-    if pnp and region == "Active":
-        vt = v["VT"]
-        gm = ic / vt
-        r_pi = beta / gm
-        result.ac = [
-            Step("gm", "Transconductance", "gm = IC / VT", gm, "S"),
-            Step("rπ", "Base input resistance", "rπ = β / gm", r_pi, "Ω"),
-            Step("Zin", "Input impedance", "Zin = RB ∥ rπ", rb * r_pi / (rb + r_pi), "Ω"),
-            Step("Zout", "Output impedance", "Zout = RC", rc, "Ω"),
-            Step("Av", "Voltage gain", "Av = −gm · RC", -gm * rc, ""),
-        ]
     return result
 
 

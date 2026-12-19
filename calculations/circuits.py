@@ -48,7 +48,7 @@ def labels_for(polarity):
 
 
 # Circuits whose equation sheet is DC only (no gm / Zin / Av), so VT is not asked for.
-NO_AC = {"CE_NPN_Fixed_Bias"}
+NO_AC = {"CE_NPN_Fixed_Bias", "CE_PNP_Fixed_Bias"}
 
 
 ALL_CIRCUITS = [Circuit(p, b, e) for p in POLARITIES for b in BIASES

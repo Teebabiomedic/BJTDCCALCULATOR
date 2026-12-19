@@ -27,7 +27,7 @@ class Basics(unittest.TestCase):
             self.assertEqual(len(errors), 1, text)
 
     def solve_pnp(self, **change):
-        v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100, VT=0.026)
+        v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100)
         v.update(change)
         return solve("CE_PNP_Fixed_Bias", v)
 
@@ -38,20 +38,44 @@ class Basics(unittest.TestCase):
 
     def test_pnp_fixed_bias_active(self):
         r = self.solve_pnp()
-        self.assertEqual(r.region, "Active")
-        # Worked by hand: IB = 11.3 V / 470 kΩ = 24.043 µA
-        self.check(r, {"IB": 24.0426e-6, "IC": 2.40426e-3, "IE": 2.42830e-3, "VEC": 6.71064,
-                       "VC": 5.28936, "gm": 0.0924714, "rπ": 1081.42, "Zin": 1078.94,
-                       "Av": -203.437})
+        self.assertEqual((r.region, r.ac), ("Active", []))
+        # Worked by hand: IB = (12 − 0.7) V / 470 kΩ = 24.043 µA, VCE = −12 V + 2.404 mA · 2.2 kΩ
+        pd = 6.71064 * 2.40426e-3 + 0.7 * 24.0426e-6
+        self.check(r, {"IB": 24.0426e-6, "IC": 2.40426e-3, "IE": 2.42830e-3, "IC(sat)": 11.8 / 2200,
+                       "VCE": -6.71064, "VB": -0.7, "VC": -6.71064, "VBC": 6.01064, "PD": pd})
+        self.assertEqual({s.symbol: s.value for s in r.dc}["VE"], 0.0)
+        self.assertEqual([c.hit for c in r.checks], [False, False, True])
 
     def test_pnp_fixed_bias_saturation(self):
         r = self.solve_pnp(RB=100e3)
         self.assertEqual((r.region, r.ac), ("Saturation", []))
-        self.check(r, {"IC": 11.8 / 2200, "VEC": 0.2, "IE": 113e-6 + 11.8 / 2200})
+        self.assertEqual([c.hit for c in r.checks], [False, True, None])
+        self.check(r, {"IC": 11.8 / 2200, "VCE": -0.2, "VC": -0.2, "VB": -0.7, "VBC": -0.5,
+                       "IE": 113e-6 + 11.8 / 2200})
 
     def test_pnp_fixed_bias_cutoff(self):
         r = self.solve_pnp(VCC=0.5)
         self.assertEqual((r.region, r.ac), ("Cutoff", []))
+        self.assertEqual([c.hit for c in r.checks], [True, None, None])
+        got = {s.symbol: s.value for s in r.dc}
+        self.assertEqual((got["IB"], got["IC"], got["IE"], got["VBC"]), (0.0, 0.0, 0.0, 0.0))
+        self.assertEqual((got["VCE"], got["VC"], got["VB"]), (-0.5, -0.5, -0.5))   # all sit at the −VCC rail
+
+    def test_pnp_matches_npn_in_magnitude(self):
+        for change in ({}, {"RB": 100e3}, {"VCC": 0.5}):
+            npn = solve("CE_NPN_Fixed_Bias",
+                        {**dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100), **change})
+            pnp = self.solve_pnp(**change)
+            self.assertEqual(npn.region, pnp.region)
+            a, b = ({s.symbol: s.value for s in r.dc} for r in (npn, pnp))
+            for symbol in ("IB", "IC", "IE", "IC(sat)", "PD"):
+                self.assertAlmostEqual(a[symbol], b[symbol], places=12, msg=symbol)
+            for symbol in ("VCE", "VB", "VC", "VBC"):
+                self.assertAlmostEqual(a[symbol], -b[symbol], places=12, msg=symbol)
+
+    def test_pnp_has_no_vt_input(self):
+        pnp = next(c for c in ALL_CIRCUITS if c.stem == "CE_PNP_Fixed_Bias")
+        self.assertNotIn("VT", pnp.fields)
 
     def test_npn_fixed_bias(self):
         v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100)

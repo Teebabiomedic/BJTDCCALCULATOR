@@ -58,7 +58,7 @@ def chart_data(solution, vcc, rc, beta, pnp=False, va=None):
     `rc` is the total DC resistance in the collector-emitter loop. For fixed bias that is RC.
     """
     got = {s.symbol: s.value for s in solution.dc}
-    vq = got["VEC" if pnp else "VCE"]
+    vq = abs(got["VCE"])                     # PNP's VCE is negative; the chart shows the magnitude (VEC)
     iq, ib = got["IC"], got["IB"]
 
     ic_max = vcc / rc                        # saturation intercept of the load line

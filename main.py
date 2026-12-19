@@ -24,7 +24,7 @@ def circuit_section(bias, polarity):
         emitter = st.radio("Emitter resistor (RE)", ["Without", "With"], horizontal=True) == "With"
     circuit = Circuit(polarity, bias, emitter)
     if polarity == "PNP":
-        st.caption("Enter all voltages as positive magnitudes, for example VBE = 0.7.")
+        st.caption("The supply rail is −VCC. Enter VCC and VEB as positive numbers, for example VEB = 0.7.")
 
     saved = st.session_state.setdefault("inputs", {})
     labels = labels_for(polarity)

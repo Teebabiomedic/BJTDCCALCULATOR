@@ -13,8 +13,6 @@ CASES = {"Active": {}, "Saturation": {"RB": 100e3}, "Cutoff": {"VCC": 0.5}}
 
 def data_for(region, pnp=False, va=None):
     v = {**BASE, **CASES[region]}
-    if pnp:
-        v["VT"] = 0.026
     r = solve("CE_PNP_Fixed_Bias" if pnp else "CE_NPN_Fixed_Bias", v)
     assert r.region == region
     return chart_data(r, v["VCC"], v["RC"], v["beta"], pnp, va), v
