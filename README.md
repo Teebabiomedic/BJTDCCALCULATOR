@@ -20,7 +20,7 @@ Copy each image into `schematics/amplifier/` under these names (.png, .jpg or .j
 - CE_PNP_Voltage_Divider_Emitter_Resistor
 
 ## Status
-- Menu (mind map, with a plain-button fallback): Calculator → biasing method (Fixed, Collector Feedback, Emitter, Voltage Divider) → NPN/PNP → circuit page.
+- One page: a mind map (Calculator → biasing method → NPN/PNP) with the circuit section appearing beneath it.
 - Done: menu, common emitter selection, input overlay, input validation.
 - Calculating: common emitter fixed bias, NPN and PNP.
 - Waiting: the other images (box positions go in `components/layouts.json`) and equations

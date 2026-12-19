@@ -28,7 +28,7 @@
 const send = (type, data) => parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
 const map = document.getElementById("map"), svg = document.getElementById("edges");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const state = { open: false, sel: null, leafParent: 0 };
+const state = { open: false, sel: null, leafParent: 0, leaf: null };
 let biases = [], polarities = [], nodes = [], edges = [], W = 0, H = 0, compact = false, ready = false, raf = 0;
 
 function mk(label, cls, onclick) {
@@ -43,18 +43,29 @@ function mkEdge(a, b) {
   return { a, b, p };
 }
 
+// Folding the map back hides the circuit below it, so tell Streamlit the choice is gone.
+function clearChoice() {
+  if (state.leaf === null) return;
+  state.leaf = null;
+  nodes.leaves.forEach(l => l.el.classList.remove("on"));
+  send("streamlit:setComponentValue", { dataType: "json", value: { bias: null, polarity: null, nonce: Date.now() } });
+}
+
 function build(args) {
   biases = args.biases; polarities = args.polarities;
   const root = mk("Calculator", "root", () => {
+    clearChoice();
     if (state.sel !== null) state.sel = null; else state.open = !state.open;
     retarget(false);
   });
   const bias = biases.map((name, i) => mk(name, "bias", () => {
+    clearChoice();
     state.sel = state.sel === i ? null : i;
     if (state.sel !== null) state.leafParent = i;
     retarget(false);
   }));
   const leaves = polarities.map(name => mk(name, "leaf", () => {
+    state.leaf = name;
     leaves.forEach(l => l.el.classList.toggle("on", l.el.textContent === name));
     send("streamlit:setComponentValue", { dataType: "json",
       value: { bias: biases[state.leafParent], polarity: name, nonce: Date.now() } });

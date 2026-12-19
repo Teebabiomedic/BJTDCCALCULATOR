@@ -10,53 +10,12 @@ from components.region_chart import region_chart
 from components.schematic_viewer import schematic_viewer
 
 st.set_page_config(page_title="BJT Calculator", layout="centered")
-st.session_state.setdefault("page", "home")
 
 
-def go(page):
-    st.session_state.page = page
-
-
-def pick_bias(name):
-    st.session_state.bias = name
-    go("polarity")
-
-
-def pick_polarity(name):
-    st.session_state.polarity = name
-    go("circuit")
-
-
-def header(title, back):
-    st.button("← Back", on_click=go, args=(back,))
-    st.title(title)
-
-
-def home():
-    st.title("BJT Calculator")
-    choice = mind_map(BIASES, POLARITIES, st.session_state.get("bias"))
-    if choice:
-        st.session_state.bias, st.session_state.polarity = choice["bias"], choice["polarity"]
-        go("circuit")
-        st.rerun()
-    st.button("Use plain menu instead", on_click=go, args=("bias",), type="tertiary")
-
-
-def bias_page():
-    header("Biasing method", "home")  # plain-menu fallback
-    for name in BIASES:
-        st.button(name, on_click=pick_bias, args=(name,), use_container_width=True)
-
-
-def polarity_page():
-    header(st.session_state.bias, "bias")
-    for name in POLARITIES:
-        st.button(name, on_click=pick_polarity, args=(name,), use_container_width=True)
-
-
-def circuit_page():
-    bias, polarity = st.session_state.bias, st.session_state.polarity
-    header(f"{polarity} {bias}", "home")
+def circuit_section(bias, polarity):
+    """Everything below the mind map: schematic with inputs, results, chart."""
+    st.divider()
+    st.header(f"{polarity} {bias}")
     if bias in FIXED_EMITTER:
         emitter = FIXED_EMITTER[bias]
     else:
@@ -110,9 +69,7 @@ def table(title, steps):
                "Formula": s.formula} for s in steps])
 
 
-{
-    "home": home,
-    "bias": bias_page,
-    "polarity": polarity_page,
-    "circuit": circuit_page,
-}[st.session_state.page]()
+st.title("BJT Calculator")
+choice = mind_map(BIASES, POLARITIES)
+if choice and choice["bias"]:
+    circuit_section(choice["bias"], choice["polarity"])
