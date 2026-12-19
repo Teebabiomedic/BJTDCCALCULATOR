@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin:0; background:transparent; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #map { position:relative; width:100%; overflow:hidden; }
+  svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  svg path { fill:none; stroke:#7a8fb0; stroke-width:2; stroke-linecap:round; }
+  .node { position:absolute; left:0; top:0; margin:0; border:1.5px solid #1d4e89; background:#fff; color:#14213d;
+          border-radius:999px; padding:9px 18px; font:600 15px system-ui, sans-serif; white-space:nowrap; cursor:pointer;
+          will-change:transform, opacity; }
+  .node:hover { background:#eaf1fb; }
+  .node:focus-visible { outline:3px solid #1d4e8966; outline-offset:2px; }
+  .root { background:#1d4e89; color:#fff; font-size:17px; padding:14px 28px; }
+  .root:hover { background:#173f70; }
+  .leaf { background:#e4eefb; padding:9px 20px; }
+  .node.dim { color:#8d9bb5; border-color:#bcc7da; }
+  .node.on { background:#1d4e89; color:#fff; }
+  .compact .node { font-size:14px; padding:8px 14px; }
+  .compact .root { font-size:16px; padding:11px 22px; }
+</style>
+</head>
+<body>
+<div id="map"><svg id="edges"></svg></div>
+<script>
+const send = (type, data) => parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+const map = document.getElementById("map"), svg = document.getElementById("edges");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const state = { open: false, sel: null, leafParent: 0 };
+let biases = [], polarities = [], nodes = [], edges = [], W = 0, H = 0, compact = false, ready = false, raf = 0;
+
+function mk(label, cls, onclick) {
+  const el = document.createElement("button");
+  el.type = "button"; el.className = "node " + cls; el.textContent = label; el.onclick = onclick;
+  map.appendChild(el);
+  return { el, cur: { x: 0, y: 0, o: 0 }, tgt: { x: 0, y: 0, o: 0 } };
+}
+function mkEdge(a, b) {
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.appendChild(p);
+  return { a, b, p };
+}
+
+function build(args) {
+  biases = args.biases; polarities = args.polarities;
+  const root = mk("Calculator", "root", () => {
+    if (state.sel !== null) state.sel = null; else state.open = !state.open;
+    retarget(false);
+  });
+  const bias = biases.map((name, i) => mk(name, "bias", () => {
+    state.sel = state.sel === i ? null : i;
+    if (state.sel !== null) state.leafParent = i;
+    retarget(false);
+  }));
+  const leaves = polarities.map(name => mk(name, "leaf", () => {
+    leaves.forEach(l => l.el.classList.toggle("on", l.el.textContent === name));
+    send("streamlit:setComponentValue", { dataType: "json",
+      value: { bias: biases[state.leafParent], polarity: name, nonce: Date.now() } });
+  }));
+  nodes = { root, bias, leaves };
+  edges = [...bias.map(b => mkEdge(root, b)), ...leaves.map(l => mkEdge(bias[0], l))];
+  edges.slice(bias.length).forEach(e => e.parentIsLeafParent = true);
+  const start = biases.indexOf(args.selected);
+  if (start >= 0) { state.open = true; state.sel = start; state.leafParent = start; }
+  layout(true);
+}
+
+function layout(instant) {
+  W = map.clientWidth; compact = W < 600;
+  map.classList.toggle("compact", compact);
+  H = compact ? 400 : 440;
+  map.style.height = H + "px";
+  send("streamlit:setFrameHeight", { height: H + 2 });
+  retarget(instant);
+}
+
+function retarget(instant) {
+  const { root, bias, leaves } = nodes, n = bias.length, open = state.open, sel = state.sel;
+  const w = nd => nd.el.offsetWidth;
+  const biasPos = i => compact
+    ? { x: 52 + w(bias[i]) / 2, y: 108 + i * 74 }
+    : { x: W * 0.43, y: H * (0.14 + 0.72 * i / (n - 1)) };
+  root.tgt = open
+    ? (compact ? { x: 12 + w(root) / 2, y: 36, o: 1 } : { x: W * 0.13, y: H / 2, o: 1 })
+    : { x: W / 2, y: H / 2, o: 1 };
+  bias.forEach((b, i) => {
+    const p = biasPos(i);
+    b.tgt = open ? { ...p, o: 1 } : { x: root.tgt.x, y: root.tgt.y, o: 0 };
+    b.dim = sel !== null && sel !== i;
+    b.el.classList.toggle("dim", b.dim);
+    b.el.classList.toggle("on", sel === i);
+  });
+  const lp = biasPos(state.leafParent), gap = compact ? 27 : 44;
+  leaves.forEach((l, j) => {
+    const side = j === 0 ? -1 : 1;
+    l.tgt = sel !== null
+      ? { x: compact ? lp.x + w(bias[state.leafParent]) / 2 + 16 + w(l) / 2 : W * 0.80, y: lp.y + side * gap, o: 1 }
+      : { x: bias[state.leafParent].tgt.x, y: lp.y, o: 0 };
+    if (sel === null) l.el.classList.remove("on");
+  });
+  edges.forEach(e => { if (e.parentIsLeafParent) e.a = bias[state.leafParent]; });
+  if (instant || still) [root, ...bias, ...leaves].forEach(nd => Object.assign(nd.cur, nd.tgt));
+  draw();
+  if (!(instant || still) && !raf) raf = requestAnimationFrame(step);
+}
+
+function step() {
+  raf = 0;
+  let moving = false;
+  for (const nd of [nodes.root, ...nodes.bias, ...nodes.leaves]) {
+    for (const k of ["x", "y", "o"]) {
+      const d = nd.tgt[k] - nd.cur[k], eps = k === "o" ? 0.01 : 0.3;
+      if (Math.abs(d) > eps) { nd.cur[k] += d * 0.2; moving = true; } else nd.cur[k] = nd.tgt[k];
+    }
+  }
+  draw();
+  if (moving) raf = requestAnimationFrame(step);
+}
+
+function draw() {
+  for (const nd of [nodes.root, ...nodes.bias, ...nodes.leaves]) {
+    const { x, y, o } = nd.cur, shown = o > 0.1;
+    nd.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    nd.el.style.opacity = o;
+    nd.el.style.pointerEvents = shown ? "auto" : "none";
+    nd.el.tabIndex = shown ? 0 : -1;
+    nd.el.setAttribute("aria-hidden", shown ? "false" : "true");
+  }
+  for (const { a, b, p } of edges) {
+    if (compact && a === nodes.root) {          // trunk down the left, branches turn right into each node
+      const tx = 26, y0 = a.cur.y + a.el.offsetHeight / 2, y1 = b.cur.y, x1 = b.cur.x - b.el.offsetWidth / 2;
+      const r = Math.max(0, Math.min(10, (y1 - y0) / 2, x1 - tx));
+      p.setAttribute("d", `M${tx},${y0} V${y1 - r} Q${tx},${y1} ${tx + r},${y1} H${x1}`);
+    } else {
+      const mx = (a.cur.x + b.cur.x) / 2;
+      p.setAttribute("d", `M${a.cur.x},${a.cur.y} C${mx},${a.cur.y} ${mx},${b.cur.y} ${b.cur.x},${b.cur.y}`);
+    }
+    p.style.opacity = Math.min(b.cur.o, a.cur.o) * (b.dim ? 0.45 : 1);
+  }
+}
+
+window.addEventListener("message", event => {
+  if (event.data.type !== "streamlit:render") return;
+  if (!ready) { ready = true; build(event.data.args); }
+});
+window.addEventListener("resize", () => ready && layout(true));
+send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

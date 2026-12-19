@@ -1,0 +1,28 @@
+# BJT Calculator
+
+    pip install -r requirements.txt
+    streamlit run main.py
+
+## Adding your schematics
+Copy each image into `schematics/amplifier/` under these names (.png, .jpg or .jpeg):
+
+- CE_NPN_Fixed_Bias
+- CE_NPN_Fixed_Bias_Emitter_Resistor
+- CE_NPN_Collector_Feedback_Bias
+- CE_NPN_Collector_Feedback_Emitter_Resistor
+- CE_NPN_Voltage_Divider_Bias
+- CE_NPN_Voltage_Divider_Emitter_Resistor
+- CE_PNP_Fixed_Bias
+- CE_PNP_Fixed_Bias_Emitter_Resistor
+- CE_PNP_Collector_Feedback_Bias
+- CE_PNP_Collector_Feedback_Emitter_Resistor
+- CE_PNP_Voltage_Divider_Bias
+- CE_PNP_Voltage_Divider_Emitter_Resistor
+
+## Status
+- Menu (mind map, with a plain-button fallback): Calculator → biasing method (Fixed, Collector Feedback, Emitter, Voltage Divider) → NPN/PNP → circuit page.
+- Done: menu, common emitter selection, input overlay, input validation.
+- Calculating: common emitter fixed bias, NPN and PNP.
+- Waiting: the other images (box positions go in `components/layouts.json`) and equations
+  (`calculations/amplifier.py`).
+- Later: switch, operating region checker, other configurations, bypass capacitor option.

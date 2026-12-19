@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; color:#14213d; background:#fff; }
+  #stage { position:relative; max-width:900px; margin:0 auto; container-type:inline-size; }
+  #stage img { display:block; width:100%; height:auto; }
+  .box { display:flex; align-items:center; gap:4px; background:#fff; border:1.5px solid #1d4e89;
+         border-radius:6px; padding:2px 6px; font-size:clamp(11px, 1.8cqw, 15px); white-space:nowrap; }
+  .placed { position:absolute; transform:translate(-50%,-50%); }
+  .box input { width:5.5ch; border:0; outline:0; font:inherit; }
+  .box:focus-within { box-shadow:0 0 0 3px #1d4e8944; }
+  .box select { border:0; background:transparent; font:inherit; padding:0; }
+  #tray { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:10px 0; }
+  #missing { border:1px dashed #b26a00; background:#fff8ec; border-radius:8px; padding:14px; text-align:center; }
+  button { display:block; margin:12px auto; padding:9px 34px; border:0; border-radius:6px;
+           background:#1d4e89; color:#fff; font:600 15px system-ui; cursor:pointer; }
+</style>
+</head>
+<body>
+<form id="form" autocomplete="off">
+  <div id="stage"></div>
+  <div id="tray"></div>
+  <button type="submit">Calculate</button>
+</form>
+<script>
+const send = (type, data) =>
+  parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+const resize = () => send("streamlit:setFrameHeight", { height: document.body.scrollHeight + 4 });
+let built = false, inputs = {}, spots = [];
+
+// Boxes sit on the image when it is wide enough; on small screens they move below it.
+function place() {
+  const stage = document.getElementById("stage"), tray = document.getElementById("tray");
+  const roomy = stage.clientWidth >= 520;
+  for (const { box, at } of spots) {
+    const onImage = roomy && Boolean(at);
+    const target = onImage ? stage : tray;
+    box.classList.toggle("placed", onImage);
+    box.style.left = onImage ? at[0] + "%" : "";
+    box.style.top = onImage ? at[1] + "%" : "";
+    if (box.parentNode !== target) target.appendChild(box);
+  }
+}
+
+function build({ image, expected, fields, layout }) {
+  const stage = document.getElementById("stage");
+  if (image) {
+    const img = new Image();
+    img.alt = "Circuit schematic";
+    img.onload = () => { place(); resize(); };
+    img.src = image;
+    stage.appendChild(img);
+  } else {
+    const note = document.createElement("div");
+    note.id = "missing";
+    note.textContent = "Schematic image not added yet: " + expected;
+    stage.appendChild(note);
+  }
+  for (const f of fields) {
+    const box = document.createElement("label"), input = document.createElement("input");
+    box.className = "box";
+    box.append(f.label);
+    input.value = f.value;
+    input.placeholder = "value";
+    input.inputMode = "decimal";
+    input.setAttribute("aria-label", f.label);
+    box.appendChild(input);
+    let unit = null;
+    if (f.units.length > 1) {
+      unit = document.createElement("select");
+      unit.setAttribute("aria-label", f.label + " unit");
+      for (const u of f.units) unit.add(new Option(u, u, false, u === f.unit));
+      box.appendChild(unit);
+    } else if (f.units[0]) {
+      box.append(f.units[0]);
+    }
+    inputs[f.name] = { input, unit, fallback: f.units[0] };
+    spots.push({ box, at: image ? layout[f.name] : null });   // [x %, y %], box centre
+  }
+  place();
+}
+
+document.getElementById("form").addEventListener("submit", event => {
+  event.preventDefault();
+  const values = {};
+  for (const [name, f] of Object.entries(inputs))
+    values[name] = { value: f.input.value, unit: f.unit ? f.unit.value : f.fallback };
+  send("streamlit:setComponentValue", { value: { values, nonce: Date.now() }, dataType: "json" });
+});
+
+window.addEventListener("message", event => {
+  if (event.data.type !== "streamlit:render") return;
+  if (!built) { build(event.data.args); built = true; }
+  place();
+  resize();
+});
+window.addEventListener("resize", () => { place(); resize(); });
+send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>
