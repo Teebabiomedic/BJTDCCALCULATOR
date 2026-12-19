@@ -22,7 +22,7 @@ Copy each image into `schematics/amplifier/` under these names (.png, .jpg or .j
 ## Status
 - One page: a mind map (Calculator → biasing method → NPN/PNP) with the circuit section appearing beneath it.
 - Done: menu, common emitter selection, input overlay, input validation.
-- Calculating: common emitter fixed bias, NPN and PNP.
+- Calculating: common emitter fixed bias, NPN (DC sheet with region check) and PNP (earlier sheet; DC sheet to follow).
 - Waiting: the other images (box positions go in `components/layouts.json`) and equations
   (`calculations/amplifier.py`).
 - Later: switch, operating region checker, other configurations, bypass capacitor option.

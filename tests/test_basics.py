@@ -54,14 +54,29 @@ class Basics(unittest.TestCase):
         self.assertEqual((r.region, r.ac), ("Cutoff", []))
 
     def test_npn_fixed_bias(self):
-        v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100, VT=0.026)
+        v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100)
         r = solve("CE_NPN_Fixed_Bias", v)
-        self.assertEqual(r.region, "Active")
-        self.check(r, {"IB": 24.0426e-6, "IC": 2.40426e-3, "VCE": 6.71064, "VB": 0.7,
-                       "VC": 6.71064, "Zin": 1078.94, "Av": -203.437})
-        self.assertEqual(solve("CE_NPN_Fixed_Bias", {**v, "RB": 100e3}).region, "Saturation")
-        self.assertEqual(solve("CE_NPN_Fixed_Bias", {**v, "VCC": 0.5}).region, "Cutoff")
+        self.assertEqual((r.region, r.ac), ("Active", []))
+        pd = 6.71064 * 2.40426e-3 + 0.7 * 24.0426e-6
+        self.check(r, {"IB": 24.0426e-6, "IC": 2.40426e-3, "IE": 2.42830e-3, "VCE": 6.71064,
+                       "VB": 0.7, "VC": 6.71064, "VBC": 0.7 - 6.71064, "PD": pd})
+        self.assertEqual([c.hit for c in r.checks], [False, False, True])
 
+    def test_npn_saturation_and_cutoff(self):
+        v = dict(VCC=12, VBE=0.7, RB=470e3, RC=2.2e3, beta=100)
+        sat = solve("CE_NPN_Fixed_Bias", {**v, "RB": 100e3})
+        self.assertEqual(sat.region, "Saturation")
+        self.assertEqual([c.hit for c in sat.checks], [False, True, None])
+        self.check(sat, {"IC": 11.8 / 2200, "VCE": 0.2, "VBC": 0.5})
+        cut = solve("CE_NPN_Fixed_Bias", {**v, "VCC": 0.5})
+        self.assertEqual(cut.region, "Cutoff")
+        self.assertEqual([c.hit for c in cut.checks], [True, None, None])
+        self.check(cut, {"VCE": 0.5})
+        self.assertEqual({s.symbol: s.value for s in cut.dc}["IC"], 0.0)
+
+    def test_npn_has_no_vt_input(self):
+        npn = next(c for c in ALL_CIRCUITS if c.stem == "CE_NPN_Fixed_Bias")
+        self.assertNotIn("VT", npn.fields)
 
 if __name__ == "__main__":
     unittest.main()

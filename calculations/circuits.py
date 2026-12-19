@@ -38,12 +38,17 @@ class Circuit:
     @property
     def fields(self) -> list[str]:
         extra = ["RE"] if self.emitter_resistor else []
-        return BIASES[self.bias][1] + extra + ["beta", "VBE", "VT"]
+        names = BIASES[self.bias][1] + extra + ["beta", "VBE"]
+        return names if self.stem in NO_AC else names + ["VT"]
 
 
 def labels_for(polarity):
     """On-screen symbols for the input names."""
     return {"beta": "β", "VT": "VT", "VBE": "VEB" if polarity == "PNP" else "VBE"}
+
+
+# Circuits whose equation sheet is DC only (no gm / Zin / Av), so VT is not asked for.
+NO_AC = {"CE_NPN_Fixed_Bias"}
 
 
 ALL_CIRCUITS = [Circuit(p, b, e) for p in POLARITIES for b in BIASES
