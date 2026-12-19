@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#14213d; --muted:#5d6b85; --line:#dfe6f1; --card:#ffffff; --curve:#9db0d3; }
+  .active     { --c1:#1f8a4c; --c2:#6fdc8c; --ring:#cfeedd; --tint:#eaf8f0; --deep:#146c3a; }
+  .saturation { --c1:#e8590c; --c2:#ffb347; --ring:#fbdcc8; --tint:#fff1e6; --deep:#b4430a; }
+  .cutoff     { --c1:#4c6ef5; --c2:#a5b4fc; --ring:#dbe2fb; --tint:#eef1fd; --deep:#3b50b8; }
+
+  html, body { margin:0; background:transparent; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); }
+  #root { max-width:900px; margin:0 auto; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 18px 16px; box-sizing:border-box; }
+  svg { display:block; width:100%; height:auto; }
+  svg text { font-family: inherit; fill:var(--muted); font-size:12px; }
+  .halo { paint-order:stroke; stroke:#fff; stroke-width:4px; stroke-linejoin:round; }
+  .grid { stroke:var(--line); stroke-width:1; }
+  .axis { stroke:#9aa8c2; stroke-width:1.5; }
+  .exact { fill:var(--ink); font-weight:700; }
+  .axis-title { fill:var(--ink); font-size:13px; font-weight:600; }
+  .load { stroke:var(--ink); stroke-width:3; stroke-linecap:round; fill:none; }
+  .curve { stroke:var(--curve); stroke-width:1.8; fill:none; }
+  .curve.main { stroke:var(--c1); stroke-width:2.8; }
+  .curve-tag { font-size:12px; font-weight:600; }
+  .curve-tag.main { fill:var(--deep); }
+  .drop { stroke:var(--c1); stroke-width:1.4; stroke-dasharray:4 4; opacity:.75; }
+  .pulse { fill:var(--c1); opacity:.22; transform-box:fill-box; transform-origin:center; animation:pulse 2s ease-out infinite; }
+  @keyframes pulse { 0% { transform:scale(.6); opacity:.35; } 100% { transform:scale(1.9); opacity:0; } }
+  .qdot { fill:var(--c1); stroke:#fff; stroke-width:2.5; }
+  .qtag { fill:var(--deep) !important; font-size:13px; font-weight:700; }
+  .end { fill:#fff; stroke:var(--ink); stroke-width:2; }
+
+  .legend { display:flex; flex-wrap:wrap; gap:8px 14px; margin-top:8px; font-size:13px; align-items:center; }
+  .key { display:inline-flex; align-items:center; gap:7px; }
+  .sw { width:22px; height:0; border-top:3px solid var(--ink); border-radius:2px; }
+  .sw.c { border-top:2px solid var(--curve); }
+  .sw.m { border-top:3px solid var(--c1); }
+  .chip { font:600 12.5px ui-monospace, Menlo, Consolas, monospace; background:#eef2f9; border-radius:7px; padding:2px 8px; white-space:nowrap; }
+  .chip.m { background:var(--tint); color:var(--deep); }
+  .note { margin-top:10px; padding:10px 14px; border-radius:12px; background:var(--tint); border-left:6px solid var(--c1); font-size:14px; }
+  .note b { color:var(--deep); }
+  .formula { margin-top:8px; font:12.5px ui-monospace, Menlo, Consolas, monospace; color:var(--muted); overflow-wrap:anywhere; }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation:none; opacity:.2; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const send = (type, data) => parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+const root = document.getElementById("root");
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const num = t => String(+Number(t).toFixed(3));
+const sig = t => String(+Number(t).toPrecision(4));  // exact values: 5.455, 227.3, 12
+
+const W = 680, H = 400, M = { l: 66, r: 62, t: 26, b: 54 };
+const pw = W - M.l - M.r, ph = H - M.t - M.b;
+
+const ctx = document.createElement("canvas").getContext("2d");
+ctx.font = "700 13px system-ui, sans-serif";
+
+// Does any part of the polyline (pixel coordinates, inside the plot) fall in the rectangle?
+function hits(poly, x0, y0, x1, y1) {
+  for (let i = 1; i < poly.length; i++) {
+    const [ax, ay] = poly[i - 1], [bx, by] = poly[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4));
+    for (let k = 0; k <= n; k++) {
+      const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n;
+      if (y < M.t || y > M.t + ph) continue;
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return true;
+    }
+  }
+  return false;
+}
+
+// Find a spot for the Q label that crosses neither the load line nor an IB curve, nearest to the dot first.
+function placeLabel(text, qx, qy, obstacles) {
+  const w = ctx.measureText(text).width, h = 16, tries = [];
+  for (const gap of [12, 40, 70, 100])
+    for (const dy of [-14, 22, 50, 80, 110, 140, -40, -70])
+      for (const side of [1, -1])
+        tries.push({ x0: side > 0 ? qx + gap : qx - gap - w, base: qy + dy, w,
+                     cost: Math.abs(dy) + gap * 0.5 + (side < 0 ? 4 : 0) });
+  tries.sort((a, b) => a.cost - b.cost);
+  const free = t => t.x0 >= M.l + 4 && t.x0 + t.w <= W - 4 && t.base - h >= M.t && t.base + 4 <= M.t + ph
+    && !obstacles.some(p => hits(p, t.x0 - 4, t.base - h - 2, t.x0 + t.w + 4, t.base + 5));
+  return tries.find(free) || tries[0];
+}
+
+function render(d) {
+  const X = v => M.l + (v / d.vcc) * pw;
+  const Y = v => M.t + ph - (v / d.y_top) * ph;
+  const path = pts => "M" + pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" L");
+  const q = d.q, qx = X(q.x), qy = Y(q.y);
+  const near = (x, y) => Math.hypot(x - qx, y - qy) < 8;
+
+  // ---- grid and ticks. The exact VCC and VCC/RC values are bold; round ticks near them were dropped.
+  let g = "";
+  for (const t of d.x_ticks) {
+    const exact = Math.abs(t - d.vcc) < 1e-9 && t > 0;
+    g += `<line class="grid" x1="${X(t)}" y1="${M.t}" x2="${X(t)}" y2="${M.t + ph}"/>
+          <text class="${exact ? "exact" : ""}" x="${X(t)}" y="${M.t + ph + 18}" text-anchor="middle">${exact ? sig(t) : num(t)}</text>`;
+  }
+  for (const t of d.y_ticks) {
+    const exact = t > 0 && Math.abs(t - d.load[0][1]) < 1e-9;
+    g += `<line class="grid" x1="${M.l}" y1="${Y(t)}" x2="${M.l + pw}" y2="${Y(t)}"/>
+          <text class="${exact ? "exact" : ""}" x="${M.l - 9}" y="${Y(t) + 4}" text-anchor="end">${exact ? sig(t) : num(t)}</text>`;
+  }
+
+  // ---- IB curves, clipped to the plot. Tags sit at each curve's last visible point, nudged apart.
+  let curves = "", tags = [];
+  for (const c of d.curves) {
+    curves += `<path class="curve ${c.main ? "main" : ""}" d="${path(c.pts)}"/>`;
+    // Only curves that reach the right edge get a tag; the legend below names all of them.
+    if (c.tag && c.tag[0] >= d.vcc * 0.999) tags.push({ main: c.main, text: c.label, y: Y(c.tag[1]) });
+  }
+  tags.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < tags.length; i++) tags[i].y = Math.max(tags[i].y, tags[i - 1].y + 14);
+  const tagSvg = tags.map(t =>
+    `<text class="curve-tag halo ${t.main ? "main" : ""}" x="${M.l + pw + 7}" y="${t.y + 4}">${esc(t.text)}</text>`).join("");
+
+  // ---- load line and its two end points (dropped where the Q-point sits on one)
+  const [a, b] = d.load;
+  const ends = [a, b].filter(p => !near(X(p[0]), Y(p[1])))
+    .map(p => `<circle class="end" cx="${X(p[0])}" cy="${Y(p[1])}" r="4.5"/>`).join("");
+
+  // ---- Q-point: drop lines, pulse, dot, and a label placed where it crosses no line
+  const qText = `Q (${q.vce}, ${q.ic})`;
+  const obstacles = [d.load, ...d.curves.map(c => c.pts)].map(poly => poly.map(p => [X(p[0]), Y(p[1])]));
+  const lab = placeLabel(qText, qx, qy, obstacles);
+  const qSvg = `
+    <line class="drop" x1="${qx}" y1="${qy}" x2="${qx}" y2="${M.t + ph}"/>
+    <line class="drop" x1="${qx}" y1="${qy}" x2="${M.l}" y2="${qy}"/>
+    <circle class="pulse" cx="${qx}" cy="${qy}" r="9"/>
+    <circle class="qdot" cx="${qx}" cy="${qy}" r="7"/>
+    <text class="qtag halo" x="${lab.x0}" y="${lab.base}">${esc(qText)}</text>`;
+
+  const svg = `
+  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Output characteristics with DC load line and Q-point">
+    <defs><clipPath id="plot"><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}"/></clipPath></defs>
+    ${g}
+    <line class="axis" x1="${M.l}" y1="${M.t + ph}" x2="${M.l + pw}" y2="${M.t + ph}"/>
+    <line class="axis" x1="${M.l}" y1="${M.t}" x2="${M.l}" y2="${M.t + ph}"/>
+    <g clip-path="url(#plot)">${curves}<path class="load" d="${path(d.load)}"/></g>
+    ${tagSvg}${ends}${qSvg}
+    <text class="axis-title" x="${M.l + pw / 2}" y="${H - 10}" text-anchor="middle">${esc(d.x_label)} (V)</text>
+    <text class="axis-title" transform="translate(16 ${M.t + ph / 2}) rotate(-90)" text-anchor="middle">${esc(d.y_label)}</text>
+  </svg>`;
+
+  const keys = d.curves.map(c => `<span class="key"><span class="chip ${c.main ? "m" : ""}">${esc(c.label)} = ${esc(c.value)}</span></span>`).join("");
+  const legend = `
+    <div class="legend">
+      <span class="key"><span class="sw"></span>DC load line</span>
+      ${d.curves.length ? `<span class="key"><span class="sw c"></span>IB curves</span>` : ""}
+      <span class="key"><span class="chip m">${esc(d.x_label)}Q = ${esc(q.vce)}</span><span class="chip m">ICQ = ${esc(q.ic)}</span></span>
+    </div>
+    ${d.curves.length ? `<div class="legend">${keys}</div>` : ""}`;
+
+  const cutoffNote = d.region === "Cutoff"
+    ? `<div class="note"><b>Cutoff.</b> No base current flows, so there are no IB curves to draw. The Q-point sits at the cutoff end of the load line.</div>` : "";
+  const satNote = d.region === "Saturation"
+    ? `<div class="note"><b>Saturation.</b> RC limits the current before the 1·IB curve is reached, so the Q-point is held at the top-left end of the load line, under that curve.</div>` : "";
+
+  root.className = d.region.toLowerCase();
+  root.innerHTML = svg + legend + cutoffNote + satNote +
+    `<div class="formula">Load line: IC = (VCC − ${esc(d.x_label)}) / RC, from (0, ${esc(d.y_exact)}) to (${esc(d.x_exact)}, 0)</div>`;
+  fit();
+}
+
+function fit() { send("streamlit:setFrameHeight", { height: root.offsetHeight + 4 }); }
+window.addEventListener("message", e => { if (e.data.type === "streamlit:render") render(e.data.args.data); });
+window.addEventListener("resize", fit);
+send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

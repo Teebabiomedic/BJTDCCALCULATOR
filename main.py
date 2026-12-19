@@ -49,7 +49,7 @@ def circuit_section(bias, polarity):
         region_chart()
         return
     show(solution)
-    region_chart(solution)
+    region_chart(solution, values, polarity == "PNP")
 
 
 def show(solution):

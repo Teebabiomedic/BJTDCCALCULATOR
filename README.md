@@ -22,6 +22,8 @@ Copy each image into `schematics/amplifier/` under these names (.png, .jpg or .j
 ## Status
 - One page: a mind map (Calculator → biasing method → NPN/PNP) with the circuit section appearing beneath it.
 - Done: menu, common emitter selection, input overlay, input validation.
+- Done: operating region chart (VCE vs IC with the DC load line, IB curves at 0.5 to 2 times IB, and the Q-point).
+  The numbers come from `calculations/chart.py`; the drawing is `components/chart/index.html`.
 - Calculating: common emitter fixed bias, NPN (DC sheet with region check) and PNP (earlier sheet; DC sheet to follow).
 - Waiting: the other images (box positions go in `components/layouts.json`) and equations
   (`calculations/amplifier.py`).
