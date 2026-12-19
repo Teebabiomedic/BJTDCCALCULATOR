@@ -17,13 +17,6 @@
   h3 { margin:22px 0 10px; font-size:13px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
   h3:first-of-type { margin-top:4px; }
 
-  /* Q-point strip */
-  .strip { display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; }
-  .tile { background:var(--tint); border-radius:12px; padding:10px 14px; }
-  .tile small { display:block; color:var(--muted); font-size:12px; margin-bottom:2px; }
-  .tile b { font-size:20px; font-variant-numeric:tabular-nums; }
-  .tile .badge { font-size:18px; color:var(--deep); }
-
   /* result table */
   .row { display:grid; grid-template-columns: 1.25fr 1fr 1.6fr; align-items:center; gap:12px; padding:9px 4px; border-bottom:1px solid var(--line); }
   .row:last-child { border-bottom:0; }
@@ -33,12 +26,14 @@
   .qty span.n { font-size:14px; }
   .formula { font:13px ui-monospace, Menlo, Consolas, monospace; color:var(--muted); overflow-wrap:anywhere; }
 
-  /* value cells: calm rotating gradient border */
+  /* value cells: chasing beam, same effect as the matching region card */
   .val { justify-self:start; min-width:8.2em; box-sizing:border-box; text-align:center; font-weight:700; font-size:15px; font-variant-numeric:tabular-nums;
          padding:5px 14px; border-radius:11px; border:2px solid transparent;
          background: linear-gradient(var(--card), var(--card)) padding-box,
-                     conic-gradient(from var(--a), var(--c1), var(--c2), var(--c3), var(--c1)) border-box;
-         animation: spin 5s linear infinite; }
+                     conic-gradient(from var(--a), transparent 0 55%, var(--c1) 82%, var(--c2) 100%) border-box,
+                     linear-gradient(var(--ring), var(--ring)) border-box;
+         box-shadow: 0 0 12px color-mix(in srgb, var(--c1) 22%, transparent);
+         animation: spin 2.2s linear infinite; }
 
   /* region check: three cards, the matching one gets the chasing beam */
   .tests { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; }
@@ -62,8 +57,6 @@
     .row { grid-template-columns: 1fr auto; row-gap:4px; }
     .row.head { display:none; }
     .row .formula { grid-column: 1 / -1; }
-    .strip { grid-template-columns: 1fr 1fr; }
-    .strip .tile:first-child { grid-column: 1 / -1; }
   }
   @media (prefers-reduced-motion: reduce) { .val, .card.hit { animation:none; } }
 </style>
@@ -94,12 +87,6 @@ function render(d) {
     </div>`).join("");
   root.className = d.region.toLowerCase();
   root.innerHTML = `
-    <h3>Q-point</h3>
-    <div class="strip">
-      <div class="tile"><small>Operating region</small><b class="badge">${esc(d.region)}</b></div>
-      <div class="tile"><small>IC</small><b>${esc(d.ic)}</b></div>
-      <div class="tile"><small>${esc(d.vname)}</small><b>${esc(d.v)}</b></div>
-    </div>
     <h3>DC operating point</h3>${table(d.dc)}
     ${d.ac.length ? `<h3>Small-signal (AC)</h3>${table(d.ac)}` : ""}
     <h3>Operating region check</h3>
